@@ -333,7 +333,11 @@ pub fn render_settings_modal(
                                             ))
                                             .color(pal.accent),
                                         );
-                                        if secondary_button(ui, pal, "Open Release").clicked() {
+                                        let mut open_resp = secondary_button(ui, pal, "Open Release");
+                                        if !upd.notes.trim().is_empty() {
+                                            open_resp = open_resp.on_hover_text(&upd.notes);
+                                        }
+                                        if open_resp.clicked() {
                                             action = SettingsAction::OpenUrl(upd.url.clone());
                                         }
                                     }

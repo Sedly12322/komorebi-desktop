@@ -9,7 +9,9 @@ use std::time::SystemTime;
 
 #[derive(Debug, Clone)]
 pub struct ThemePalette {
+    #[allow(dead_code)]
     pub id: String,
+    #[allow(dead_code)]
     pub name: String,
     pub bg_base: Color32,
     pub bg_surface: Color32,

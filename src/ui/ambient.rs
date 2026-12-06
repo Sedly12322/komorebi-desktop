@@ -75,7 +75,7 @@ impl AmbientCanvas {
             Pos2::new(rect.right(), rect.top() + (rect.height() * 0.36).min(240.0)),
         );
         let mut mesh = egui::Mesh::default();
-        let top_col = with_alpha(pal.accent, if pal.is_light { 12 } else { 24 });
+        let top_col = with_alpha(pal.accent_grad_start, if pal.is_light { 12 } else { 24 });
         let bot_col = with_alpha(pal.accent, 0);
         mesh.colored_vertex(top_band.left_top(), top_col);
         mesh.colored_vertex(top_band.right_top(), top_col);

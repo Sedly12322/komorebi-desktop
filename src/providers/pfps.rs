@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -37,15 +38,31 @@ pub const PFP_SORTING: &[(&str, &str)] = &[
 ];
 
 pub fn build_pfp_url(category: &str, sort: &str, query: &str, page: usize) -> String {
+    let p0 = page.saturating_sub(1);
+    let sort = if sort.trim().is_empty() {
+        "latest"
+    } else {
+        sort.trim()
+    };
     let q = query.trim();
     if !q.is_empty() {
-        format!("{PFP_BASE_URL}/search?q={}&page={page}", urlencoding::encode(q))
-    } else if category == "all" && page == 1 && sort == "latest" {
-        PFP_BASE_URL.to_string()
-    } else if category == "all" {
-        format!("{PFP_BASE_URL}?sort={sort}&page={page}")
+        let slug = q.split_whitespace().collect::<Vec<_>>().join("-");
+        let encoded = urlencoding::encode(&slug);
+        if p0 == 0 && sort == "latest" {
+            format!("{PFP_BASE_URL}/pfps/{encoded}")
+        } else {
+            format!("{PFP_BASE_URL}/pfps/{encoded}&page={p0}&sort={sort}")
+        }
+    } else if category.is_empty() || category == "all" {
+        if p0 == 0 && sort == "latest" {
+            PFP_BASE_URL.to_string()
+        } else {
+            format!("{PFP_BASE_URL}?page={p0}&sort={sort}")
+        }
+    } else if p0 == 0 && sort == "latest" {
+        format!("{PFP_BASE_URL}/pfps/{category}")
     } else {
-        format!("{PFP_BASE_URL}/pfps/{category}?sort={sort}&page={page}")
+        format!("{PFP_BASE_URL}/pfps/{category}&page={p0}&sort={sort}")
     }
 }
 
@@ -94,6 +111,7 @@ pub fn parse_pfps_html(html: &str, category: &str) -> (Vec<PfpItem>, bool) {
     let dl_re = DL_RE.get_or_init(|| Regex::new(r#"fa-download[^"]*["']></i>\s*([\d,]+)"#).unwrap());
 
     let mut items = Vec::new();
+    let mut seen_ids = HashSet::new();
     for cap in card_re.captures_iter(html) {
         let block = cap.get(1).map(|m| m.as_str()).unwrap_or("");
         let Some(img_cap) = img_re.captures(block) else {
@@ -112,6 +130,10 @@ pub fn parse_pfps_html(html: &str, category: &str) -> (Vec<PfpItem>, bool) {
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_string())
             .unwrap_or_else(|| format!("pfp-{}", items.len() + 1));
+
+        if !seen_ids.insert(slug.clone()) {
+            continue;
+        }
 
         let fmt = ext_re
             .captures(block)
@@ -315,5 +337,30 @@ mod tests {
         assert_eq!(items[0].downloads, "14,500");
         assert!(items[0].is_animated());
         assert_eq!(PfpItem::format_download_count("14,500"), "14.5k");
+    }
+
+    #[test]
+    fn builds_zero_based_pfps_urls_and_deduplicates() {
+        assert_eq!(build_pfp_url("all", "latest", "", 1), "https://pfps.gg");
+        assert_eq!(
+            build_pfp_url("all", "downloads", "", 1),
+            "https://pfps.gg?page=0&sort=downloads"
+        );
+        assert_eq!(
+            build_pfp_url("anime", "latest", "", 1),
+            "https://pfps.gg/pfps/anime"
+        );
+        assert_eq!(
+            build_pfp_url("anime", "downloads", "", 2),
+            "https://pfps.gg/pfps/anime&page=1&sort=downloads"
+        );
+        assert_eq!(
+            build_pfp_url("all", "latest", "gojo satoru", 1),
+            "https://pfps.gg/pfps/gojo-satoru"
+        );
+        assert_eq!(
+            build_pfp_url("all", "downloads", "gojo satoru", 3),
+            "https://pfps.gg/pfps/gojo-satoru&page=2&sort=downloads"
+        );
     }
 }

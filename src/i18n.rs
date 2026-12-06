@@ -12,13 +12,6 @@ impl Lang {
             Self::En
         }
     }
-
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::Cs => "cs",
-        }
-    }
 }
 
 pub fn tr(lang: Lang, key: &'static str) -> &'static str {

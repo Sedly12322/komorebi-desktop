@@ -236,6 +236,26 @@ impl KomorebiApp {
         apply_to_ctx(ctx, &self.palette);
     }
 
+    fn sync_filters_to_config(&mut self) {
+        self.config.categories = self.filters.categories_bits();
+        self.config.purity = self.filters.purity_bits();
+        self.config.sorting = self.filters.wh_sorting.clone();
+        self.config.top_range = self.filters.wh_top_range.clone();
+        self.config.atleast = self.filters.wh_atleast.clone();
+        self.config.ratios = self.filters.wh_ratios.clone();
+        self.config.color = self.filters.wh_color.clone();
+        self.config.moewalls_category = self.filters.moe_category.clone();
+    }
+
+    fn clear_installed_flag(&mut self, file_path: &str, id: &str) {
+        for slot in &mut self.items {
+            if slot.id == id || (!file_path.is_empty() && slot.local_path == file_path) {
+                slot.is_installed = false;
+                slot.local_path.clear();
+            }
+        }
+    }
+
     fn spawn_rescan_installed(&self, ctx: &egui::Context) {
         let tx = self.bg_tx.clone();
         let ctx_c = ctx.clone();
@@ -339,7 +359,12 @@ impl KomorebiApp {
 
         // Wallhaven
         if self.page == 1 || self.random_seed.is_empty() {
-            self.random_seed = format!("{:06x}", (ctx.input(|i| i.time) * 1000.0) as u32 & 0xFFFFFF);
+            use rand::Rng;
+            const ALPHANUM: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            let mut rng = rand::thread_rng();
+            self.random_seed = (0..6)
+                .map(|_| ALPHANUM[rng.gen_range(0..ALPHANUM.len())] as char)
+                .collect();
         }
         let seed = if f.wh_sorting == "random" {
             self.random_seed.clone()
@@ -594,6 +619,12 @@ impl KomorebiApp {
                             m.detail_loading = false;
                             match res {
                                 Ok(DetailPayload::Wallhaven(full)) => {
+                                    if let Some(slot) = self.items.iter_mut().find(|w| w.id == item_id) {
+                                        slot.tags = full.tags.clone();
+                                        slot.uploader = full.uploader.clone();
+                                        slot.colors = full.colors.clone();
+                                        slot.origin_url = full.origin_url.clone();
+                                    }
                                     let saved_local = m.item.local_path.clone();
                                     let saved_inst = m.item.is_installed;
                                     m.item = full;
@@ -603,6 +634,17 @@ impl KomorebiApp {
                                     }
                                 }
                                 Ok(DetailPayload::MoeWalls { detail, .. }) => {
+                                    if let Some(slot) = self.items.iter_mut().find(|w| w.id == item_id) {
+                                        if !detail.preview_video_url.is_empty() {
+                                            slot.preview_video_url = detail.preview_video_url.clone();
+                                        }
+                                        if !detail.download_url.is_empty() {
+                                            slot.path = detail.download_url.clone();
+                                        }
+                                        if !detail.tags.is_empty() {
+                                            slot.tags = detail.tags.clone();
+                                        }
+                                    }
                                     if !detail.preview_video_url.is_empty() {
                                         m.item.preview_video_url = detail.preview_video_url;
                                     }
@@ -902,6 +944,7 @@ impl eframe::App for KomorebiApp {
         if let Some(mut m) = self.detail_modal.take() {
             m.stop_video();
         }
+        self.sync_filters_to_config();
         let _ = self.config.save();
     }
 
@@ -982,6 +1025,7 @@ impl eframe::App for KomorebiApp {
                 let _ = self.config.save();
             }
             SidebarAction::OpenSettings => {
+                self.sync_filters_to_config();
                 let sz = cache_size_bytes();
                 self.settings_modal = Some(SettingsModalState::new(
                     &self.config,
@@ -1023,6 +1067,8 @@ impl eframe::App for KomorebiApp {
                 match filter_action {
                     FilterAction::None => {}
                     FilterAction::Search => {
+                        self.sync_filters_to_config();
+                        let _ = self.config.save();
                         self.trigger_search(ctx, 1);
                     }
                     FilterAction::SetCardSize(sz) => {
@@ -1177,6 +1223,7 @@ impl eframe::App for KomorebiApp {
                             if !path_str.is_empty() {
                                 match self.installed.uninstall(&path_str, true) {
                                     Ok(()) => {
+                                        self.clear_installed_flag(&path_str, &w.id);
                                         self.toasts.info(ctx, "Wallpaper uninstalled");
                                         if self.mode == NavMode::Installed {
                                             self.refresh_installed_view();
@@ -1302,11 +1349,26 @@ impl eframe::App for KomorebiApp {
                     let tx = self.bg_tx.clone();
                     let ctx_c = ctx.clone();
                     thread::spawn(move || {
+                        let cached = crate::cache::url_to_cache_path(&url, false);
                         let res = if !local.is_empty() && Path::new(&local).exists() {
                             pfps::copy_image_to_clipboard(Path::new(&local))
+                        } else if cached.exists()
+                            && std::fs::metadata(&cached).map(|m| m.len() > 0).unwrap_or(false)
+                        {
+                            pfps::copy_image_to_clipboard(&cached)
                         } else {
-                            match client.get(&url).send().and_then(|r| r.bytes()) {
-                                Ok(bytes) => pfps::copy_image_bytes_to_clipboard(&bytes),
+                            let mut req = client.get(&url);
+                            if url.contains("moewalls.com") {
+                                req = req.header("Referer", "https://moewalls.com/");
+                            } else if url.contains("pfps.gg") {
+                                req = req.header("Referer", "https://pfps.gg/");
+                            }
+                            match req.send() {
+                                Ok(resp) if resp.status().is_success() => match resp.bytes() {
+                                    Ok(bytes) => pfps::copy_image_bytes_to_clipboard(&bytes),
+                                    Err(e) => Err(e.to_string()),
+                                },
+                                Ok(resp) => Err(format!("HTTP {}", resp.status())),
                                 Err(e) => Err(e.to_string()),
                             }
                         };
@@ -1338,10 +1400,12 @@ impl eframe::App for KomorebiApp {
                 }
                 DetailAction::Uninstall => {
                     let target = modal.local_path.clone();
+                    let item_id = modal.item.id.clone();
                     modal.stop_video();
                     if !target.is_empty() {
                         match self.installed.uninstall(&target, true) {
                             Ok(()) => {
+                                self.clear_installed_flag(&target, &item_id);
                                 self.toasts.info(ctx, "Wallpaper uninstalled");
                                 if self.mode == NavMode::Installed {
                                     self.refresh_installed_view();
@@ -1368,6 +1432,8 @@ impl eframe::App for KomorebiApp {
                     self.mode = NavMode::Wallhaven;
                     self.filters.wh_color = hex;
                     self.filters.show_color_bar = true;
+                    self.sync_filters_to_config();
+                    let _ = self.config.save();
                     self.trigger_search(ctx, 1);
                 }
             }
@@ -1419,12 +1485,16 @@ impl eframe::App for KomorebiApp {
                     self.settings_modal = Some(sm);
                 }
                 SettingsAction::Save => {
+                    let api_key_changed = self.config.api_key.trim() != sm.draft.api_key.trim();
                     self.config = sm.draft;
                     let _ = self.config.save();
                     let t = self.config.theme.clone();
                     self.refresh_theme(ctx, &t);
                     self.toasts.success(ctx, "Settings saved");
                     self.spawn_rescan_installed(ctx);
+                    if self.mode == NavMode::Wallhaven && (api_key_changed || self.items.is_empty()) {
+                        self.trigger_search(ctx, self.page);
+                    }
                 }
                 SettingsAction::Cancel => {
                     let orig_t = sm.original_theme.clone();

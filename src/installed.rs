@@ -117,6 +117,27 @@ pub fn installed_file_path() -> PathBuf {
     config_dir().join("installed.json")
 }
 
+fn infer_provider_from_stem(stem: &str) -> (String, String, String) {
+    if let Some(wh_id) = stem.strip_prefix("wallhaven-") {
+        if !wh_id.is_empty() {
+            return (
+                wh_id.to_string(),
+                "wallhaven".to_string(),
+                format!("https://wallhaven.cc/w/{wh_id}"),
+            );
+        }
+    }
+    if let Some(rest) = stem.strip_prefix("moewalls-") {
+        if !rest.is_empty() {
+            return (format!("mw_{rest}"), "moewalls".to_string(), String::new());
+        }
+    }
+    if stem.starts_with("osu-") {
+        return (stem.to_string(), "osu".to_string(), String::new());
+    }
+    (format!("local-{stem}"), "local".to_string(), String::new())
+}
+
 #[derive(Debug, Clone)]
 pub struct InstalledManager {
     manifest_path: PathBuf,
@@ -141,11 +162,29 @@ impl InstalledManager {
         // Prune records whose backing file vanished from disk.
         let before = records.len();
         records.retain(|path, _| Path::new(path).exists());
+        let mut modified = records.len() != before;
+
+        for rec in records.values_mut() {
+            if rec.source == "local" {
+                if let Some(stem) = Path::new(&rec.file_path).file_stem().and_then(|s| s.to_str()) {
+                    let (id, src, url) = infer_provider_from_stem(stem);
+                    if src != "local" {
+                        rec.id = id;
+                        rec.source = src;
+                        if rec.url.is_empty() && !url.is_empty() {
+                            rec.url = url;
+                        }
+                        modified = true;
+                    }
+                }
+            }
+        }
+
         let mgr = Self {
             manifest_path,
             records,
         };
-        if mgr.records.len() != before {
+        if modified {
             let _ = mgr.save();
         }
         mgr
@@ -163,6 +202,7 @@ impl InstalledManager {
             .map_err(|e| format!("Rename installed.json failed: {e}"))
     }
 
+    #[cfg(test)]
     pub fn is_installed(&self, id: &str, file_path: Option<&str>) -> bool {
         if let Some(p) = file_path {
             if self.records.contains_key(p) && Path::new(p).exists() {
@@ -311,10 +351,12 @@ impl InstalledManager {
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0);
 
+            let (id, source, url) = infer_provider_from_stem(&stem);
+
             let rec = InstalledRecord {
-                id: format!("local-{}", stem),
+                id,
                 title: stem,
-                source: "local".to_string(),
+                source,
                 file_path: abs.clone(),
                 file_size,
                 is_animated: is_video,
@@ -323,7 +365,7 @@ impl InstalledManager {
                 dimension_y: h,
                 ratio,
                 thumb_url: abs.clone(),
-                url: String::new(),
+                url,
                 tags: Vec::new(),
                 colors: Vec::new(),
                 category: if is_video { "live" } else { "general" }.to_string(),
@@ -472,9 +514,16 @@ mod tests {
         mgr.register_download(&item, &img_path);
         assert!(mgr.is_installed("abc123", None));
 
-        let reloaded = InstalledManager::load_from_path(manifest);
+        let reloaded = InstalledManager::load_from_path(manifest.clone());
         assert_eq!(reloaded.get_stats().total, 1);
         assert_eq!(reloaded.search("sky", "all", "all", "date").len(), 1);
+
+        let wh_scan_path = dir.join("wallhaven-xyz987.jpg");
+        fs::write(&wh_scan_path, b"fake-jpg-bytes-123456").unwrap();
+        let mut scanner = InstalledManager::load_from_path(manifest);
+        assert_eq!(scanner.scan_directory(&dir), 1);
+        assert!(scanner.is_installed("xyz987", None));
+        assert_eq!(scanner.search("xyz987", "all", "wallhaven", "date").len(), 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

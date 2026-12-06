@@ -111,6 +111,7 @@ fn load_items() -> &'static [WallpaperItem] {
     })
 }
 
+#[cfg(test)]
 pub fn total_count() -> usize {
     load_items().len()
 }

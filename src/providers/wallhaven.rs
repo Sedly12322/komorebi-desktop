@@ -1,6 +1,7 @@
 use crate::models::{SearchResult, WallpaperItem};
 use reqwest::blocking::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
 const API_BASE_URL: &str = "https://wallhaven.cc/api/v1";
 const USER_AGENT: &str = "KomorebiDesktop/3.0 (High-Performance Wallpaper Manager)";
@@ -45,28 +46,126 @@ impl Default for WallhavenSearchParams {
     }
 }
 
+fn de_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(match val {
+        Some(Value::String(s)) => s,
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    })
+}
+
+fn parse_u64_val(val: Option<Value>) -> Option<u64> {
+    match val {
+        Some(Value::Number(n)) => n.as_u64().or_else(|| n.as_f64().map(|f| f.max(0.0) as u64)),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            trimmed
+                .parse::<u64>()
+                .ok()
+                .or_else(|| trimmed.parse::<f64>().ok().map(|f| f.max(0.0) as u64))
+        }
+        _ => None,
+    }
+}
+
+fn de_u64<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_u64_val(val).unwrap_or(0))
+}
+
+fn de_u32<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_u64_val(val).unwrap_or(0) as u32)
+}
+
+fn de_usize<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_u64_val(val).unwrap_or(0) as usize)
+}
+
+fn de_usize_one<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_u64_val(val).map(|v| v as usize).unwrap_or(1))
+}
+
+fn de_usize_per_page<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_u64_val(val).map(|v| v as usize).unwrap_or(24))
+}
+
+fn de_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let opt = Option::<Vec<T>>::deserialize(deserializer)?;
+    Ok(opt.unwrap_or_default())
+}
+
+fn de_default_on_null<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    let opt = Option::<T>::deserialize(deserializer)?;
+    Ok(opt.unwrap_or_default())
+}
+
 #[derive(Debug, Deserialize)]
 struct ApiSearchResponse {
+    #[serde(default, deserialize_with = "de_vec")]
     data: Vec<ApiWallpaper>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_default_on_null")]
     meta: ApiMeta,
 }
 
 #[derive(Debug, Deserialize)]
 struct ApiDetailResponse {
+    #[serde(default, deserialize_with = "de_default_on_null")]
     data: ApiWallpaper,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct ApiMeta {
-    #[serde(default = "one")]
+    #[serde(default = "one", deserialize_with = "de_usize_one")]
     current_page: usize,
-    #[serde(default = "one")]
+    #[serde(default = "one", deserialize_with = "de_usize_one")]
     last_page: usize,
-    #[serde(default = "default_per_page")]
+    #[serde(default = "default_per_page", deserialize_with = "de_usize_per_page")]
     per_page: usize,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_usize")]
     total: usize,
+}
+
+impl Default for ApiMeta {
+    fn default() -> Self {
+        Self {
+            current_page: 1,
+            last_page: 1,
+            per_page: 24,
+            total: 0,
+        }
+    }
 }
 
 fn one() -> usize {
@@ -78,65 +177,65 @@ fn default_per_page() -> usize {
 
 #[derive(Debug, Default, Deserialize)]
 struct ApiThumbs {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     large: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     small: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     original: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct ApiTag {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     name: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct ApiUploader {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     username: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct ApiWallpaper {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     short_url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_u64")]
     views: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_u64")]
     favorites: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     purity: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     category: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_u32")]
     dimension_x: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_u32")]
     dimension_y: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     resolution: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     ratio: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_u64")]
     file_size: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     file_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     created_at: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_vec")]
     colors: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string")]
     path: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_default_on_null")]
     thumbs: ApiThumbs,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_vec")]
     tags: Vec<ApiTag>,
     #[serde(default)]
     uploader: Option<ApiUploader>,
@@ -228,11 +327,19 @@ pub fn search(client: &Client, params: &WallhavenSearchParams) -> Result<SearchR
         req = req.header("X-API-Key", key);
     }
 
-    let resp = req.send().map_err(|e| e.to_string())?;
+    let resp = req.send().map_err(|e| format!("Wallhaven network error: {e}"))?;
     if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        if code == 401 {
+            return Err("Wallhaven API HTTP 401 (Invalid API key in Settings)".into());
+        } else if code == 429 {
+            return Err("Wallhaven API HTTP 429 (Rate limit exceeded)".into());
+        }
         return Err(format!("Wallhaven API HTTP {}", resp.status()));
     }
-    let parsed: ApiSearchResponse = resp.json().map_err(|e| e.to_string())?;
+    let parsed: ApiSearchResponse = resp
+        .json()
+        .map_err(|e| format!("Wallhaven parse error: {e}"))?;
     parse_search_response(parsed, params.page)
 }
 
@@ -317,5 +424,71 @@ mod tests {
         assert_eq!(res.items[0].human_file_size(), "2.5 MB");
         assert_eq!(res.last_page, 10);
         assert_eq!(res.total, 240);
+    }
+
+    #[test]
+    fn parses_wallhaven_authenticated_string_meta_and_nulls() {
+        // Wallhaven API returns `per_page` as a string (e.g. "24") when authenticated with an API key,
+        // and some nullable fields may appear as explicit JSON `null`.
+        let json = r##"{
+            "data": [{
+                "id": "9oe8yd",
+                "url": "https://wallhaven.cc/w/9oe8yd",
+                "short_url": null,
+                "views": "38703",
+                "favorites": 319,
+                "source": null,
+                "purity": "sfw",
+                "category": "general",
+                "dimension_x": 3840,
+                "dimension_y": 1634,
+                "resolution": "3840x1634",
+                "ratio": 2.35,
+                "file_size": "2814332",
+                "file_type": "image/jpeg",
+                "created_at": "2026-11-14 10:41:46",
+                "colors": null,
+                "path": "https://w.wallhaven.cc/full/9o/wallhaven-9oe8yd.jpg",
+                "thumbs": {
+                    "large": "https://th.wallhaven.cc/lg/9o/9oe8yd.jpg",
+                    "original": null,
+                    "small": "https://th.wallhaven.cc/small/9o/9oe8yd.jpg"
+                },
+                "uploader": {
+                    "username": null
+                }
+            }],
+            "meta": {
+                "current_page": "1",
+                "last_page": "91",
+                "per_page": "24",
+                "total": "2180",
+                "query": null,
+                "seed": null
+            }
+        }"##;
+        let parsed: ApiSearchResponse = serde_json::from_str(json).unwrap();
+        let res = parse_search_response(parsed, 1).unwrap();
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].id, "9oe8yd");
+        assert_eq!(res.items[0].views, 38703);
+        assert_eq!(res.items[0].file_size, 2814332);
+        assert_eq!(res.items[0].ratio, "2.35");
+        assert_eq!(res.per_page, 24);
+        assert_eq!(res.last_page, 91);
+        assert_eq!(res.total, 2180);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_wallhaven_search_with_user_config() {
+        let cfg = crate::config::AppConfig::load();
+        let client = crate::providers::build_http_client();
+        let params = WallhavenSearchParams {
+            api_key: cfg.api_key,
+            ..Default::default()
+        };
+        let res = search(&client, &params).expect("live wallhaven search should succeed");
+        assert!(!res.items.is_empty(), "expected non-empty wallpapers");
     }
 }

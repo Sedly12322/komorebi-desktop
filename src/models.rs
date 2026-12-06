@@ -238,6 +238,7 @@ pub struct SearchResult {
     pub items: Vec<WallpaperItem>,
     pub current_page: usize,
     pub last_page: usize,
+    #[allow(dead_code)]
     pub per_page: usize,
     pub total: usize,
 }

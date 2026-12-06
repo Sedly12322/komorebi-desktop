@@ -173,10 +173,6 @@ impl VideoPreviewPlayer {
         self.paused.load(Ordering::Relaxed)
     }
 
-    pub fn set_paused(&self, p: bool) {
-        self.paused.store(p, Ordering::Relaxed);
-    }
-
     pub fn toggle_paused(&self) {
         let cur = self.paused.load(Ordering::Relaxed);
         self.paused.store(!cur, Ordering::Relaxed);

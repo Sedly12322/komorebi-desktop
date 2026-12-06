@@ -168,7 +168,11 @@ pub fn render_sidebar(
                                         .fill(pal.accent)
                                         .corner_radius(CornerRadius::same(4))
                                         .min_size(Vec2::new(32.0, 16.0));
-                                        if ui.add(badge).clicked() {
+                                        let mut resp = ui.add(badge);
+                                        if !upd.notes.trim().is_empty() {
+                                            resp = resp.on_hover_text(&upd.notes);
+                                        }
+                                        if resp.clicked() {
                                             action = SidebarAction::OpenUpdateUrl(upd.url.clone());
                                         }
                                     }

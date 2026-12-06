@@ -133,6 +133,7 @@ pub fn parse_search_html(html: &str, current_page: usize) -> SearchResult {
     static RES_RE: OnceLock<Regex> = OnceLock::new();
     static POST_ID_RE: OnceLock<Regex> = OnceLock::new();
     static CAT_RE: OnceLock<Regex> = OnceLock::new();
+    static VOTES_RE: OnceLock<Regex> = OnceLock::new();
     static PAGE_RE: OnceLock<Regex> = OnceLock::new();
 
     let article_re = ARTICLE_RE
@@ -147,6 +148,7 @@ pub fn parse_search_html(html: &str, current_page: usize) -> SearchResult {
     let res_re = RES_RE.get_or_init(|| Regex::new(r"resolutions-(\d+x\d+)").unwrap());
     let post_id_re = POST_ID_RE.get_or_init(|| Regex::new(r"post-(\d+)").unwrap());
     let cat_re = CAT_RE.get_or_init(|| Regex::new(r"category-([a-zA-Z0-9_-]+)").unwrap());
+    let votes_re = VOTES_RE.get_or_init(|| Regex::new(r#"entry-votes[^>]*>\s*<strong>(\d+)</strong>"#).unwrap());
     let page_re = PAGE_RE.get_or_init(|| Regex::new(r"/page/(\d+)/").unwrap());
 
     let mut items = Vec::new();
@@ -220,11 +222,18 @@ pub fn parse_search_html(html: &str, current_page: usize) -> SearchResult {
             .map(|m| m.as_str().to_string())
             .unwrap_or_else(|| "live".to_string());
 
+        let favorites = votes_re
+            .captures(body)
+            .and_then(|c| c.get(1))
+            .and_then(|m| m.as_str().parse::<u64>().ok())
+            .unwrap_or(0);
+
         items.push(WallpaperItem {
             id,
             title,
             url: page_url.to_string(),
             short_url: page_url.to_string(),
+            favorites,
             source: "moewalls".to_string(),
             purity: "sfw".to_string(),
             category,
@@ -379,6 +388,7 @@ mod tests {
             <a title="Sakura &amp; Rain" href="https://moewalls.com/anime/sakura-rain-live-wallpaper/">
                 <img src="https://moewalls.com/thumbs/sakura.webp" />
             </a>
+            <span class="entry-votes "><strong>42</strong><span> Votes</span></span>
         </article>
         <div class="nav-links"><a href="https://moewalls.com/page/4/">4</a></div>
         "#;
@@ -393,6 +403,7 @@ mod tests {
         assert_eq!(item.dimension_x, 3840);
         assert_eq!(item.dimension_y, 2160);
         assert_eq!(item.category, "anime");
+        assert_eq!(item.favorites, 42);
         assert!(item.is_animated);
 
         let detail_html = r#"

@@ -9,8 +9,8 @@ pub mod sidebar;
 pub mod toast;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Sense, Stroke,
-    StrokeKind, TextureHandle, Ui, Vec2,
+    Color32, CornerRadius, FontId, Pos2, Rect, Response, RichText, Stroke, StrokeKind,
+    TextureHandle, Ui, Vec2,
 };
 
 use crate::theme::{with_alpha, ThemePalette};
@@ -146,48 +146,4 @@ pub fn draw_badge(
         fg,
     );
     rect
-}
-
-pub fn draw_centered_badge(
-    ui: &mut Ui,
-    rect: Rect,
-    text: &str,
-    bg: Color32,
-    fg: Color32,
-    radius: u8,
-) {
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(radius), bg);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        FontId::proportional(11.0),
-        fg,
-    );
-}
-
-pub fn clickable_icon_circle(
-    ui: &mut Ui,
-    center: Pos2,
-    radius: f32,
-    glyph: &str,
-    bg: Color32,
-    hover_bg: Color32,
-    fg: Color32,
-    id: egui::Id,
-) -> Response {
-    let rect = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-    let resp = ui.interact(rect, id, Sense::click());
-    let fill = if resp.hovered() { hover_bg } else { bg };
-    let p = ui.painter();
-    p.circle_filled(center, radius, fill);
-    p.text(
-        center,
-        Align2::CENTER_CENTER,
-        glyph,
-        FontId::proportional(12.5),
-        fg,
-    );
-    resp
 }

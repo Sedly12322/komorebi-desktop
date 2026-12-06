@@ -212,13 +212,6 @@ impl ImageLoader {
         self.failed.clear();
     }
 
-    pub fn evict_key(&mut self, key: &str) {
-        self.textures.remove(key);
-        self.gifs.remove(key);
-        self.failed.remove(key);
-        self.lru.retain(|k| k != key);
-    }
-
     fn touch_lru(&mut self, key: &str) {
         self.lru.retain(|k| k != key);
         self.lru.push_back(key.to_string());
