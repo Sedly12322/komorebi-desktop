@@ -166,6 +166,7 @@ pub struct ImageLoader {
     textures: HashMap<String, TextureHandle>,
     lru: VecDeque<String>,
     gifs: HashMap<String, Vec<(TextureHandle, f32)>>,
+    loaded_at: HashMap<String, f64>,
 }
 
 impl ImageLoader {
@@ -186,6 +187,7 @@ impl ImageLoader {
             textures: HashMap::new(),
             lru: VecDeque::new(),
             gifs: HashMap::new(),
+            loaded_at: HashMap::new(),
         }
     }
 
@@ -210,6 +212,19 @@ impl ImageLoader {
         self.lru.clear();
         self.gifs.clear();
         self.failed.clear();
+        self.loaded_at.clear();
+    }
+
+    pub fn fade_alpha(&self, key: &str, now: f64, duration: f64) -> f32 {
+        if let Some(&t0) = self.loaded_at.get(key) {
+            let elapsed = (now - t0).max(0.0);
+            if elapsed < duration {
+                let p = (elapsed / duration) as f32;
+                let inv = 1.0 - p;
+                return (1.0 - inv * inv * inv).clamp(0.0, 1.0);
+            }
+        }
+        1.0
     }
 
     fn touch_lru(&mut self, key: &str) {
@@ -223,6 +238,7 @@ impl ImageLoader {
         while self.lru.len() > MAX_TEX_MEM_ENTRIES {
             if let Some(oldest) = self.lru.pop_front() {
                 self.textures.remove(&oldest);
+                self.loaded_at.remove(&oldest);
             }
         }
     }
@@ -286,10 +302,12 @@ impl ImageLoader {
     }
 
     pub fn poll(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 LoadedImagePayload::Static { key, image } => {
                     let tex = ctx.load_texture(&key, image, TextureOptions::LINEAR);
+                    self.loaded_at.insert(key.clone(), now);
                     self.insert_texture(key, tex);
                 }
                 LoadedImagePayload::Gif { key, frames } => {
@@ -300,6 +318,7 @@ impl ImageLoader {
                         handles.push((tex, delay));
                     }
                     if !handles.is_empty() {
+                        self.loaded_at.insert(key.clone(), now);
                         self.gifs.insert(key, handles);
                     }
                 }

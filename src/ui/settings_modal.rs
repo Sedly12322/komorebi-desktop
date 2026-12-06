@@ -3,8 +3,11 @@ use egui::{Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 use crate::config::AppConfig;
 use crate::i18n::{tr, Lang};
 use crate::models::format_bytes;
-use crate::theme::{get_available_themes, ThemePalette};
-use crate::ui::{accent_button, danger_button, secondary_button};
+use crate::theme::{get_available_themes, with_alpha, ThemePalette};
+use crate::ui::{
+    accent_button_sized, danger_button, icon_button, secondary_button, secondary_button_sized,
+    toggle_switch,
+};
 use crate::updater::UpdateInfo;
 use crate::wallpaper::{MonitorInfo, SetterOption};
 
@@ -64,15 +67,15 @@ pub fn render_settings_modal(
     let mut action = SettingsAction::None;
     let screen = ctx.screen_rect();
 
-    let win_w = (screen.width() * 0.62).clamp(540.0, 740.0);
-    let win_h = (screen.height() * 0.84).clamp(480.0, 740.0);
+    let win_w = (screen.width() * 0.62).clamp(560.0, 740.0);
+    let win_h = (screen.height() * 0.84).clamp(500.0, 760.0);
 
     let modal_resp = egui::Modal::new(egui::Id::new("komorebi_settings_modal"))
-        .backdrop_color(Color32::from_black_alpha(110))
+        .backdrop_color(Color32::from_black_alpha(128))
         .frame(
             egui::Frame::new()
                 .fill(pal.bg_surface)
-                .stroke(Stroke::new(1.5_f32, pal.accent))
+                .stroke(Stroke::new(1.0_f32, with_alpha(pal.accent, 140)))
                 .corner_radius(CornerRadius::same(pal.radius_card()))
                 .inner_margin(egui::Margin::same(18)),
         )
@@ -87,19 +90,24 @@ pub fn render_settings_modal(
                         .size(18.0),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if secondary_button(ui, pal, "✕").clicked() {
+                    if icon_button(ui, pal, "✕", 30.0).clicked() {
                         action = SettingsAction::Cancel;
                     }
                 });
             });
 
-            ui.separator();
             ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(8.0);
 
-            let scroll_h = (win_h - 118.0).max(240.0);
+            let scroll_h = (win_h - 122.0).max(240.0);
             egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
                 .max_height(scroll_h)
                 .show(ui, |ui| {
+                    let content_w = (ui.available_width() - 8.0).max(320.0);
+                    ui.set_max_width(content_w);
+
                     // Appearance & Theme
                     section_box(ui, pal, tr(lang, "theme_section"), |ui| {
                         let themes = get_available_themes(lang);
@@ -109,11 +117,11 @@ pub fn render_settings_modal(
                             .map(|(_, n)| n.as_str())
                             .unwrap_or(&state.draft.theme)
                             .to_string();
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr(lang, "theme_setting_label")).color(pal.text_secondary));
+                        setting_row(ui, pal, tr(lang, "theme_setting_label"), |ui| {
                             egui::ComboBox::from_id_salt("settings_theme_combo")
                                 .selected_text(cur_t)
-                                .width(260.0)
+                                .width(220.0)
+                                .truncate()
                                 .show_ui(ui, |ui| {
                                     for (id, name) in &themes {
                                         if ui
@@ -126,17 +134,18 @@ pub fn render_settings_modal(
                                 });
                         });
 
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr(lang, "lang_label")).color(pal.text_secondary));
-                            let langs = [("en", "English"), ("cs", "Čeština")];
-                            let cur_l = langs
-                                .iter()
-                                .find(|(id, _)| *id == state.draft.language)
-                                .map(|(_, n)| *n)
-                                .unwrap_or("English");
+                        ui.add_space(6.0);
+                        let langs = [("en", "English"), ("cs", "Čeština")];
+                        let cur_l = langs
+                            .iter()
+                            .find(|(id, _)| *id == state.draft.language)
+                            .map(|(_, n)| *n)
+                            .unwrap_or("English");
+                        setting_row(ui, pal, tr(lang, "lang_label"), |ui| {
                             egui::ComboBox::from_id_salt("settings_lang_combo")
                                 .selected_text(cur_l)
-                                .width(180.0)
+                                .width(220.0)
+                                .truncate()
                                 .show_ui(ui, |ui| {
                                     for (id, name) in langs {
                                         if ui
@@ -153,31 +162,40 @@ pub fn render_settings_modal(
                                 });
                         });
 
-                        ui.checkbox(
-                            &mut state.draft.background_effects,
-                            tr(lang, "bg_effects_label"),
-                        );
+                        ui.add_space(6.0);
+                        setting_row(ui, pal, tr(lang, "bg_effects_label"), |ui| {
+                            toggle_switch(ui, pal, &mut state.draft.background_effects);
+                        });
                     });
 
                     ui.add_space(10.0);
 
                     // Wallhaven API Key
                     section_box(ui, pal, tr(lang, "api_group"), |ui| {
-                        ui.horizontal(|ui| {
-                            let edit = egui::TextEdit::singleline(&mut state.draft.api_key)
-                                .password(!state.show_api_key)
-                                .desired_width((ui.available_width() - 80.0).max(200.0))
-                                .hint_text(tr(lang, "api_placeholder"));
-                            ui.add(edit);
+                        let row_w = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(row_w, 30.0),
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
                             if secondary_button(
                                 ui,
                                 pal,
-                                if state.show_api_key { "Hide" } else { "Show" },
+                                if state.show_api_key {
+                                    tr(lang, "hide_btn")
+                                } else {
+                                    tr(lang, "show_btn")
+                                },
                             )
                             .clicked()
                             {
                                 state.show_api_key = !state.show_api_key;
                             }
+                            let edit = egui::TextEdit::singleline(&mut state.draft.api_key)
+                                .password(!state.show_api_key)
+                                .desired_width(ui.available_width())
+                                .hint_text(tr(lang, "api_placeholder"));
+                            ui.add(edit);
                         });
                     });
 
@@ -185,14 +203,19 @@ pub fn render_settings_modal(
 
                     // Download Folder
                     section_box(ui, pal, tr(lang, "dir_group"), |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut state.draft.default_download_dir)
-                                    .desired_width((ui.available_width() - 100.0).max(220.0)),
-                            );
+                        let row_w = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(row_w, 30.0),
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
                             if secondary_button(ui, pal, tr(lang, "browse_button")).clicked() {
                                 action = SettingsAction::BrowseDownloadDir;
                             }
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.draft.default_download_dir)
+                                    .desired_width(ui.available_width()),
+                            );
                         });
                     });
 
@@ -200,26 +223,26 @@ pub fn render_settings_modal(
 
                     // Desktop Wallpaper Settings
                     section_box(ui, pal, tr(lang, "wall_group"), |ui| {
-                        ui.checkbox(
-                            &mut state.draft.auto_set_wallpaper,
-                            tr(lang, "auto_wall_checkbox"),
-                        );
+                        setting_row(ui, pal, tr(lang, "auto_wall_checkbox"), |ui| {
+                            toggle_switch(ui, pal, &mut state.draft.auto_set_wallpaper);
+                        });
 
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(tr(lang, "wallpaper_setter_label"))
-                                    .color(pal.text_secondary),
-                            );
-                            let cur_s = state
-                                .setters
-                                .iter()
-                                .find(|s| s.id == state.draft.wallpaper_setter)
-                                .map(|s| s.label.as_str())
-                                .unwrap_or(&state.draft.wallpaper_setter)
-                                .to_string();
+                        ui.add_space(6.0);
+                        let cur_s = state
+                            .setters
+                            .iter()
+                            .find(|s| s.id == state.draft.wallpaper_setter)
+                            .map(|s| s.label.as_str())
+                            .unwrap_or(&state.draft.wallpaper_setter)
+                            .to_string();
+                        setting_row(ui, pal, tr(lang, "wallpaper_setter_label"), |ui| {
+                            if secondary_button(ui, pal, tr(lang, "test_setter_btn")).clicked() {
+                                action = SettingsAction::TestSetter;
+                            }
                             egui::ComboBox::from_id_salt("settings_setter_combo")
                                 .selected_text(cur_s)
-                                .width(260.0)
+                                .width(185.0)
+                                .truncate()
                                 .show_ui(ui, |ui| {
                                     for s in &state.setters {
                                         let label = if s.available {
@@ -234,26 +257,21 @@ pub fn render_settings_modal(
                                         );
                                     }
                                 });
-                            if secondary_button(ui, pal, tr(lang, "test_setter_btn")).clicked() {
-                                action = SettingsAction::TestSetter;
-                            }
                         });
 
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(tr(lang, "detail_monitor_label"))
-                                    .color(pal.text_secondary),
-                            );
-                            let cur_m = state
-                                .monitors
-                                .iter()
-                                .find(|m| m.id == state.draft.wallpaper_monitor)
-                                .map(|m| m.label.as_str())
-                                .unwrap_or(tr(lang, "monitor_all"))
-                                .to_string();
+                        ui.add_space(6.0);
+                        let cur_m = state
+                            .monitors
+                            .iter()
+                            .find(|m| m.id == state.draft.wallpaper_monitor)
+                            .map(|m| m.label.as_str())
+                            .unwrap_or(tr(lang, "monitor_all"))
+                            .to_string();
+                        setting_row(ui, pal, tr(lang, "detail_monitor_label"), |ui| {
                             egui::ComboBox::from_id_salt("settings_monitor_combo")
                                 .selected_text(cur_m)
                                 .width(220.0)
+                                .truncate()
                                 .show_ui(ui, |ui| {
                                     for m in &state.monitors {
                                         ui.selectable_value(
@@ -265,23 +283,26 @@ pub fn render_settings_modal(
                                 });
                         });
 
-                        ui.add_space(4.0);
+                        ui.add_space(8.0);
                         ui.label(
                             RichText::new(tr(lang, "custom_cmd_label"))
                                 .color(pal.text_muted)
                                 .size(11.5),
                         );
+                        ui.add_space(3.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut state.draft.custom_wallpaper_cmd)
                                 .desired_width(f32::INFINITY)
                                 .hint_text("e.g. swww img \"{file}\" -o {monitor}"),
                         );
 
+                        ui.add_space(6.0);
                         ui.label(
                             RichText::new(tr(lang, "custom_video_cmd_label"))
                                 .color(pal.text_muted)
                                 .size(11.5),
                         );
+                        ui.add_space(3.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut state.draft.custom_video_wallpaper_cmd)
                                 .desired_width(f32::INFINITY)
@@ -293,31 +314,28 @@ pub fn render_settings_modal(
 
                     // Disk Cache
                     section_box(ui, pal, tr(lang, "cache_group"), |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!(
-                                    "Cache size: {}",
-                                    format_bytes(state.cache_bytes)
-                                ))
-                                .color(pal.text_secondary),
-                            );
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        setting_row(
+                            ui,
+                            pal,
+                            &format!("{}: {}", tr(lang, "cache_size_label"), format_bytes(state.cache_bytes)),
+                            |ui| {
                                 if danger_button(ui, pal, tr(lang, "cache_clear_button")).clicked() {
                                     action = SettingsAction::ClearCache;
                                 }
-                            });
-                        });
+                            },
+                        );
                     });
 
                     ui.add_space(10.0);
 
                     // Updates
                     section_box(ui, pal, tr(lang, "update_section"), |ui| {
-                        ui.checkbox(
-                            &mut state.draft.check_updates_on_launch,
-                            tr(lang, "update_auto_check"),
-                        );
+                        setting_row(ui, pal, tr(lang, "update_auto_check"), |ui| {
+                            toggle_switch(ui, pal, &mut state.draft.check_updates_on_launch);
+                        });
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             if secondary_button(ui, pal, tr(lang, "update_check_btn")).clicked() {
                                 action = SettingsAction::CheckUpdates;
                             }
@@ -328,12 +346,14 @@ pub fn render_settings_modal(
                                     Ok(upd) if upd.has_update => {
                                         ui.label(
                                             RichText::new(format!(
-                                                "New release available: v{}",
+                                                "{}: v{}",
+                                                tr(lang, "new_release"),
                                                 upd.latest
                                             ))
                                             .color(pal.accent),
                                         );
-                                        let mut open_resp = secondary_button(ui, pal, "Open Release");
+                                        let mut open_resp =
+                                            secondary_button(ui, pal, tr(lang, "open_release"));
                                         if !upd.notes.trim().is_empty() {
                                             open_resp = open_resp.on_hover_text(&upd.notes);
                                         }
@@ -343,8 +363,12 @@ pub fn render_settings_modal(
                                     }
                                     Ok(upd) => {
                                         ui.label(
-                                            RichText::new(format!("Up to date (v{})", upd.current))
-                                                .color(pal.text_muted),
+                                            RichText::new(format!(
+                                                "{} (v{})",
+                                                tr(lang, "up_to_date"),
+                                                upd.current
+                                            ))
+                                            .color(pal.text_muted),
                                         );
                                     }
                                     Err(err) => {
@@ -361,14 +385,24 @@ pub fn render_settings_modal(
 
             ui.add_space(8.0);
             ui.separator();
-            ui.add_space(6.0);
+            ui.add_space(8.0);
 
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if accent_button(ui, pal, tr(lang, "btn_save")).clicked() {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if accent_button_sized(ui, pal, tr(lang, "btn_save"), Vec2::new(108.0, 34.0))
+                        .clicked()
+                    {
                         action = SettingsAction::Save;
                     }
-                    if secondary_button(ui, pal, tr(lang, "btn_cancel")).clicked() {
+                    if secondary_button_sized(
+                        ui,
+                        pal,
+                        tr(lang, "btn_cancel"),
+                        Vec2::new(96.0, 34.0),
+                    )
+                    .clicked()
+                    {
                         action = SettingsAction::Cancel;
                     }
                 });
@@ -382,6 +416,29 @@ pub fn render_settings_modal(
     action
 }
 
+fn setting_row(
+    ui: &mut Ui,
+    pal: &ThemePalette,
+    label: &str,
+    add_control: impl FnOnce(&mut Ui),
+) {
+    let row_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        Vec2::new(row_w, 30.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            add_control(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).color(pal.text_secondary).size(12.5))
+                        .wrap(),
+                );
+            });
+        },
+    );
+}
+
 fn section_box(
     ui: &mut Ui,
     pal: &ThemePalette,
@@ -392,15 +449,17 @@ fn section_box(
         .fill(pal.bg_subsurface)
         .stroke(Stroke::new(1.0_f32, pal.border_subtle))
         .corner_radius(CornerRadius::same(pal.radius_card()))
-        .inner_margin(egui::Margin::same(12))
+        .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
+            let inner_w = ui.available_width();
+            ui.set_max_width(inner_w);
             ui.label(
                 RichText::new(title)
                     .color(pal.accent)
                     .strong()
                     .size(13.0),
             );
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             add_contents(ui);
         });
 }

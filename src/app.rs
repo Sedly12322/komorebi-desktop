@@ -987,8 +987,12 @@ impl eframe::App for KomorebiApp {
         let mut sidebar_action = SidebarAction::None;
         egui::SidePanel::left("komorebi_sidebar")
             .resizable(false)
-            .exact_width(252.0)
-            .frame(egui::Frame::new().fill(pal.bg_surface))
+            .exact_width(248.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(pal.bg_surface)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle)),
+            )
             .show(ctx, |ui| {
                 sidebar_action = render_sidebar(
                     ui,
@@ -997,6 +1001,7 @@ impl eframe::App for KomorebiApp {
                     self.mode,
                     &self.config.theme,
                     self.config.auto_set_wallpaper,
+                    self.config.background_effects,
                     stats.total,
                     self.emblem_tex.as_ref(),
                     self.update_info.as_ref(),
@@ -1098,7 +1103,6 @@ impl eframe::App for KomorebiApp {
                 } else {
                     ui.available_height()
                 };
-                let grid_w = (content_w - 14.0).max(260.0);
 
                 if let Some(vp) = &self.hover_preview.player {
                     if let Some(img) = vp.try_next_frame() {
@@ -1122,6 +1126,7 @@ impl eframe::App for KomorebiApp {
                     .auto_shrink([false, false])
                     .max_height(scroll_h)
                     .show(ui, |ui| {
+                        let grid_w = (ui.available_width() - 4.0).min(content_w).max(220.0);
                         if self.mode == NavMode::Pfps {
                             grid_action = render_pfp_grid(
                                 ui,
@@ -1240,6 +1245,7 @@ impl eframe::App for KomorebiApp {
                     let page_act = render_pagination(
                         ui,
                         &pal,
+                        lang,
                         &mut self.pagination,
                         content_w,
                         self.page,

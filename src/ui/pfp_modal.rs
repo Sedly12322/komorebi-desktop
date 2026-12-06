@@ -5,9 +5,10 @@ use egui::{
 use crate::cache::ImageLoader;
 use crate::i18n::{tr, Lang};
 use crate::models::PfpItem;
-use crate::theme::ThemePalette;
+use crate::theme::{with_alpha, ThemePalette};
 use crate::ui::{
-    accent_button, compute_cover_uv, draw_badge, secondary_button, select_gif_frame,
+    accent_button_sized, compute_cover_uv, draw_badge, icon_button, secondary_button,
+    secondary_button_sized, select_gif_frame,
 };
 
 pub struct PfpModalState {
@@ -33,43 +34,54 @@ pub fn render_pfp_modal(
 ) -> PfpAction {
     let mut action = PfpAction::None;
     let modal_resp = egui::Modal::new(egui::Id::new("komorebi_pfp_modal"))
-        .backdrop_color(Color32::from_black_alpha(110))
+        .backdrop_color(Color32::from_black_alpha(128))
         .frame(
             egui::Frame::new()
                 .fill(pal.bg_surface)
-                .stroke(Stroke::new(1.5_f32, pal.accent))
+                .stroke(Stroke::new(1.0_f32, with_alpha(pal.accent, 140)))
                 .corner_radius(CornerRadius::same(pal.radius_card()))
-                .inner_margin(egui::Margin::same(16)),
+                .inner_margin(egui::Margin::same(18)),
         )
         .show(ctx, |ui| {
             ui.set_min_size(Vec2::new(430.0, 560.0));
             ui.set_max_size(Vec2::new(430.0, 560.0));
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(&state.item.title)
-                        .color(pal.text_primary)
-                        .strong()
-                        .size(16.0),
-                );
-                if state.busy {
-                    ui.spinner();
+            let header_w = ui.available_width();
+            ui.allocate_ui_with_layout(
+                Vec2::new(header_w, 32.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                if icon_button(ui, pal, "✕", 30.0).clicked() {
+                    action = PfpAction::Close;
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if secondary_button(ui, pal, "✕").clicked() {
-                        action = PfpAction::Close;
+                if secondary_button(ui, pal, "↗ pfps.gg").clicked() {
+                    action = PfpAction::OpenWeb(state.item.page_url.clone());
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if state.busy {
+                        ui.spinner();
                     }
-                    if secondary_button(ui, pal, "↗ pfps.gg").clicked() {
-                        action = PfpAction::OpenWeb(state.item.page_url.clone());
-                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&state.item.title)
+                                .color(pal.text_primary)
+                                .strong()
+                                .size(16.0),
+                        )
+                        .truncate(),
+                    );
                 });
             });
 
+            ui.add_space(6.0);
             ui.separator();
-            ui.add_space(10.0);
+            ui.add_space(12.0);
 
             ui.vertical_centered(|ui| {
                 let (img_rect, _) = ui.allocate_exact_size(Vec2::splat(320.0), Sense::hover());
                 let r = CornerRadius::same(pal.radius_card());
+                let badge_r: u8 = if pal.is_terminal { 3 } else { 6 };
                 ui.painter().rect_filled(img_rect, r, pal.bg_base);
 
                 let key = format!("pfp_modal:{}", state.item.id);
@@ -118,11 +130,15 @@ pub fn render_pfp_modal(
                         Color32::WHITE
                     },
                     None,
-                    4,
+                    badge_r,
                 );
 
-                ui.painter()
-                    .rect_stroke(img_rect, r, Stroke::new(1.0_f32, pal.border), StrokeKind::Inside);
+                ui.painter().rect_stroke(
+                    img_rect,
+                    r,
+                    Stroke::new(1.0_f32, pal.border_subtle),
+                    StrokeKind::Inside,
+                );
 
                 ui.add_space(10.0);
                 ui.label(
@@ -137,33 +153,44 @@ pub fn render_pfp_modal(
                 );
                 ui.add_space(14.0);
 
-                if ui
-                    .add_enabled(
-                        !state.busy,
-                        egui::Button::new(
-                            RichText::new(tr(lang, "pfp_btn_set_avatar"))
-                                .color(pal.accent_text)
-                                .strong()
-                                .size(13.0),
-                        )
-                        .fill(pal.accent)
-                        .corner_radius(CornerRadius::same(pal.radius_btn()))
-                        .min_size(Vec2::new(340.0, 36.0)),
+                ui.add_enabled_ui(!state.busy, |ui| {
+                    if accent_button_sized(
+                        ui,
+                        pal,
+                        tr(lang, "pfp_btn_set_avatar"),
+                        Vec2::new(340.0, 38.0),
                     )
                     .clicked()
-                {
-                    action = PfpAction::SetSystemAvatar;
-                }
+                    {
+                        action = PfpAction::SetSystemAvatar;
+                    }
 
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(36.0);
-                    if !state.busy && secondary_button(ui, pal, tr(lang, "pfp_btn_copy")).clicked() {
-                        action = PfpAction::CopyImage;
-                    }
-                    if !state.busy && accent_button(ui, pal, tr(lang, "pfp_btn_download")).clicked() {
-                        action = PfpAction::Download;
-                    }
+                    ui.add_space(8.0);
+                    ui.allocate_ui(Vec2::new(340.0, 34.0), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if secondary_button_sized(
+                                ui,
+                                pal,
+                                tr(lang, "pfp_btn_copy"),
+                                Vec2::new(166.0, 32.0),
+                            )
+                            .clicked()
+                            {
+                                action = PfpAction::CopyImage;
+                            }
+                            if secondary_button_sized(
+                                ui,
+                                pal,
+                                tr(lang, "pfp_btn_download"),
+                                Vec2::new(166.0, 32.0),
+                            )
+                            .clicked()
+                            {
+                                action = PfpAction::Download;
+                            }
+                        });
+                    });
                 });
             });
         });

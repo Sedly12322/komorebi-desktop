@@ -42,7 +42,7 @@ impl ThemePalette {
         if self.is_terminal {
             3
         } else {
-            10
+            12
         }
     }
 
@@ -50,7 +50,7 @@ impl ThemePalette {
         if self.is_terminal {
             3
         } else {
-            7
+            8
         }
     }
 
@@ -985,6 +985,14 @@ pub fn apply_to_ctx(ctx: &egui::Context, pal: &ThemePalette) {
     visuals.code_bg_color = pal.bg_input;
     visuals.window_stroke = Stroke::new(1.0_f32, pal.border);
     visuals.window_corner_radius = CornerRadius::same(pal.radius_card());
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(95),
+    };
+    visuals.popup_shadow = shadow;
+    visuals.window_shadow = shadow;
 
     visuals.selection.bg_fill = pal.accent_surface;
     visuals.selection.stroke = Stroke::new(1.0_f32, pal.accent);
@@ -998,13 +1006,13 @@ pub fn apply_to_ctx(ctx: &egui::Context, pal: &ThemePalette) {
 
     visuals.widgets.inactive.bg_fill = pal.bg_input;
     visuals.widgets.inactive.weak_bg_fill = pal.bg_input;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, pal.border);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, pal.border_subtle);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, pal.text_primary);
     visuals.widgets.inactive.corner_radius = r;
 
     visuals.widgets.hovered.bg_fill = pal.bg_input_hover;
     visuals.widgets.hovered.weak_bg_fill = pal.bg_input_hover;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, pal.accent);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, with_alpha(pal.accent, 185));
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, pal.text_primary);
     visuals.widgets.hovered.corner_radius = r;
 
@@ -1023,18 +1031,23 @@ pub fn apply_to_ctx(ctx: &egui::Context, pal: &ThemePalette) {
     };
 
     ctx.style_mut(|style| {
-        style.text_styles.insert(TextStyle::Small, FontId::new(10.5, ui_family.clone()));
-        style.text_styles.insert(TextStyle::Body, FontId::new(12.5, ui_family.clone()));
-        style.text_styles.insert(TextStyle::Button, FontId::new(12.0, ui_family.clone()));
-        style.text_styles.insert(TextStyle::Heading, FontId::new(17.0, ui_family));
+        style.text_styles.insert(TextStyle::Small, FontId::new(11.0, ui_family.clone()));
+        style.text_styles.insert(TextStyle::Body, FontId::new(13.0, ui_family.clone()));
+        style.text_styles.insert(TextStyle::Button, FontId::new(12.5, ui_family.clone()));
+        style.text_styles.insert(TextStyle::Heading, FontId::new(17.5, ui_family));
         style
             .text_styles
             .insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
 
+        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        style.spacing.interact_size = egui::vec2(42.0, 30.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        style.spacing.window_margin = egui::Margin::same(10);
+
         style.spacing.scroll = egui::style::ScrollStyle {
-            floating: false,
-            bar_width: 5.0,
-            handle_min_length: 28.0,
+            floating: true,
+            bar_width: 6.0,
+            handle_min_length: 32.0,
             bar_inner_margin: 3.0,
             bar_outer_margin: 2.0,
             ..egui::style::ScrollStyle::solid()

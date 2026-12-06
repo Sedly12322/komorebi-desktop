@@ -1,6 +1,8 @@
-use egui::{CornerRadius, RichText, Stroke, Ui, Vec2};
+use egui::{CornerRadius, CursorIcon, Stroke, Ui, Vec2};
 
+use crate::i18n::{tr, Lang};
 use crate::theme::{with_alpha, ThemePalette};
+use crate::ui::{accent_button_sized, icon_button};
 
 pub struct PaginationState {
     pub jump_open: bool,
@@ -13,7 +15,7 @@ impl Default for PaginationState {
         Self {
             jump_open: false,
             jump_input: String::new(),
-            capsule_width: 280.0,
+            capsule_width: 300.0,
         }
     }
 }
@@ -27,6 +29,7 @@ pub enum PageAction {
 pub fn render_pagination(
     ui: &mut Ui,
     pal: &ThemePalette,
+    lang: Lang,
     state: &mut PaginationState,
     content_w: f32,
     current_page: usize,
@@ -48,77 +51,63 @@ pub fn render_pagination(
         ui.add_space(pad_left);
 
         let frame_resp = egui::Frame::new()
-            .fill(pal.bg_capsule)
-            .stroke(Stroke::new(1.0_f32, with_alpha(pal.accent, 145)))
+            .fill(pal.bg_surface)
+            .stroke(Stroke::new(1.0_f32, with_alpha(pal.accent, 110)))
             .corner_radius(CornerRadius::same(pal.radius_pill()))
-            .inner_margin(egui::Margin::symmetric(10, 5))
+            .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
+                    ui.spacing_mut().item_spacing.x = 6.0;
 
-                    let nav_btn = |ui: &mut Ui, txt: &str, enabled: bool| -> bool {
-                        let btn = egui::Button::new(
-                            RichText::new(txt)
-                                .color(if enabled {
-                                    pal.text_primary
-                                } else {
-                                    pal.text_muted
-                                })
-                                .size(12.0),
-                        )
-                        .fill(pal.bg_input)
-                        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
-                        .corner_radius(CornerRadius::same(pal.radius_btn()))
-                        .min_size(Vec2::new(26.0, 24.0));
-                        ui.add_enabled(enabled, btn).clicked()
-                    };
-
-                    if nav_btn(ui, "«", can_prev) {
+                    if ui
+                        .add_enabled_ui(can_prev, |ui| icon_button(ui, pal, "«", 28.0).clicked())
+                        .inner
+                    {
                         state.jump_open = false;
                         action = PageAction::GoToPage(1);
                     }
-                    if nav_btn(ui, "‹", can_prev) {
+                    if ui
+                        .add_enabled_ui(can_prev, |ui| icon_button(ui, pal, "‹", 28.0).clicked())
+                        .inner
+                    {
                         state.jump_open = false;
                         action = PageAction::GoToPage(current_page.saturating_sub(1).max(1));
                     }
 
+                    let page_word = tr(lang, "page_word");
                     let page_text = if has_next_hint.is_some() {
-                        format!("Page {current_page}")
+                        format!("{page_word} {current_page}")
                     } else if total_items > 0 {
-                        format!("Page {current_page} / {} • {total_items}", last_page.max(1))
+                        format!(
+                            "{page_word} {current_page} / {}  •  {total_items}",
+                            last_page.max(1)
+                        )
                     } else {
-                        format!("Page {current_page} / {}", last_page.max(1))
+                        format!("{page_word} {current_page} / {}", last_page.max(1))
                     };
-                    let pill_btn = egui::Button::new(
-                        RichText::new(page_text)
-                            .color(pal.accent_text)
-                            .strong()
-                            .size(11.5),
-                    )
-                    .fill(pal.accent)
-                    .stroke(Stroke::new(1.0_f32, pal.accent_hover))
-                    .corner_radius(CornerRadius::same(pal.radius_btn()))
-                    .min_size(Vec2::new(86.0, 24.0));
 
-                    if ui.add(pill_btn).clicked() {
+                    let pill_resp = accent_button_sized(ui, pal, &page_text, Vec2::new(96.0, 28.0));
+                    if pill_resp.hovered() {
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    }
+                    if pill_resp.clicked() {
                         state.jump_open = !state.jump_open;
                         state.jump_input = current_page.to_string();
                     }
 
                     if state.jump_open {
                         let resp = ui.add_sized(
-                            [48.0, 24.0],
-                            egui::TextEdit::singleline(&mut state.jump_input).hint_text("#"),
+                            [54.0, 28.0],
+                            egui::TextEdit::singleline(&mut state.jump_input)
+                                .vertical_align(egui::Align::Center)
+                                .hint_text("#"),
                         );
                         let enter =
                             resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let go_btn = egui::Button::new(
-                            RichText::new("Go").color(pal.accent_text).size(11.5),
-                        )
-                        .fill(pal.accent)
-                        .corner_radius(CornerRadius::same(pal.radius_btn()))
-                        .min_size(Vec2::new(32.0, 24.0));
-                        if enter || ui.add(go_btn).clicked() {
+                        let go_clicked =
+                            accent_button_sized(ui, pal, tr(lang, "go_btn"), Vec2::new(48.0, 28.0))
+                                .clicked();
+                        if enter || go_clicked {
                             if let Ok(p) = state.jump_input.trim().parse::<usize>() {
                                 let clamped = if has_next_hint.is_some() {
                                     p.max(1)
@@ -131,11 +120,20 @@ pub fn render_pagination(
                         }
                     }
 
-                    if nav_btn(ui, "›", can_next) {
+                    if ui
+                        .add_enabled_ui(can_next, |ui| icon_button(ui, pal, "›", 28.0).clicked())
+                        .inner
+                    {
                         state.jump_open = false;
                         action = PageAction::GoToPage(current_page + 1);
                     }
-                    if has_next_hint.is_none() && nav_btn(ui, "»", can_next) {
+                    if has_next_hint.is_none()
+                        && ui
+                            .add_enabled_ui(can_next, |ui| {
+                                icon_button(ui, pal, "»", 28.0).clicked()
+                            })
+                            .inner
+                    {
                         state.jump_open = false;
                         action = PageAction::GoToPage(last_page.max(1));
                     }
