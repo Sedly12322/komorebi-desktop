@@ -21,15 +21,24 @@ pub struct SettingsModalState {
     pub setters: Vec<SetterOption>,
     pub update_status: Option<Result<UpdateInfo, String>>,
     pub checking_updates: bool,
+    pub update_installing: bool,
+    pub update_progress: Option<(String, Option<f32>)>,
+    pub update_ready_restart: bool,
+    pub update_install_error: Option<String>,
 }
 
 impl SettingsModalState {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         cfg: &AppConfig,
         cache_bytes: u64,
         monitors: Vec<MonitorInfo>,
         setters: Vec<SetterOption>,
         update_info: Option<&UpdateInfo>,
+        update_installing: bool,
+        update_progress: Option<(String, Option<f32>)>,
+        update_ready_restart: bool,
+        update_install_error: Option<String>,
     ) -> Self {
         Self {
             draft: cfg.clone(),
@@ -41,6 +50,10 @@ impl SettingsModalState {
             setters,
             update_status: update_info.cloned().map(Ok),
             checking_updates: false,
+            update_installing,
+            update_progress,
+            update_ready_restart,
+            update_install_error,
         }
     }
 }
@@ -55,6 +68,8 @@ pub enum SettingsAction {
     ClearCache,
     TestSetter,
     CheckUpdates,
+    InstallUpdate,
+    RestartApp,
     OpenUrl(String),
 }
 
@@ -336,11 +351,37 @@ pub fn render_settings_modal(
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            if secondary_button(ui, pal, tr(lang, "update_check_btn")).clicked() {
+                            if !state.update_installing
+                                && secondary_button(ui, pal, tr(lang, "update_check_btn")).clicked()
+                            {
                                 action = SettingsAction::CheckUpdates;
                             }
                             if state.checking_updates {
                                 ui.spinner();
+                            } else if state.update_ready_restart {
+                                ui.label(
+                                    RichText::new(tr(lang, "update_ready_msg"))
+                                        .color(pal.accent)
+                                        .strong(),
+                                );
+                                if accent_button_sized(
+                                    ui,
+                                    pal,
+                                    tr(lang, "update_restart_btn"),
+                                    Vec2::new(150.0, 30.0),
+                                )
+                                .clicked()
+                                {
+                                    action = SettingsAction::RestartApp;
+                                }
+                            } else if state.update_installing {
+                                ui.spinner();
+                                let msg = state
+                                    .update_progress
+                                    .as_ref()
+                                    .map(|(m, _)| m.as_str())
+                                    .unwrap_or_else(|| tr(lang, "update_downloading"));
+                                ui.label(RichText::new(msg).color(pal.text_primary));
                             } else if let Some(res) = &state.update_status {
                                 match res {
                                     Ok(upd) if upd.has_update => {
@@ -352,6 +393,16 @@ pub fn render_settings_modal(
                                             ))
                                             .color(pal.accent),
                                         );
+                                        if accent_button_sized(
+                                            ui,
+                                            pal,
+                                            tr(lang, "update_now_btn"),
+                                            Vec2::new(140.0, 28.0),
+                                        )
+                                        .clicked()
+                                        {
+                                            action = SettingsAction::InstallUpdate;
+                                        }
                                         let mut open_resp =
                                             secondary_button(ui, pal, tr(lang, "open_release"));
                                         if !upd.notes.trim().is_empty() {
@@ -380,6 +431,26 @@ pub fn render_settings_modal(
                                 }
                             }
                         });
+
+                        if state.update_installing {
+                            if let Some((_, Some(frac))) = &state.update_progress {
+                                ui.add_space(6.0);
+                                ui.add(
+                                    egui::ProgressBar::new(frac.clamp(0.0, 1.0))
+                                        .fill(pal.accent)
+                                        .animate(true),
+                                );
+                            }
+                        }
+
+                        if let Some(err) = &state.update_install_error {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(err)
+                                    .color(Color32::from_rgb(248, 113, 113))
+                                    .size(11.5),
+                            );
+                        }
                     });
                 });
 

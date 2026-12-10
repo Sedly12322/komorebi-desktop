@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod cache;
 mod config;
@@ -71,6 +73,8 @@ fn configure_fonts(ctx: &egui::Context) {
 }
 
 fn main() -> eframe::Result<()> {
+    updater::cleanup_old_update_artifacts();
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Komorebi Desktop")
         .with_inner_size([1280.0, 820.0])

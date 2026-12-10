@@ -16,7 +16,6 @@ pub enum SidebarAction {
     ChangeTheme(String),
     ToggleAutoWallpaper(bool),
     OpenSettings,
-    OpenUpdateUrl(String),
 }
 
 struct NavEntry {
@@ -281,12 +280,14 @@ pub fn render_sidebar(
                             .fill(pal.accent)
                             .corner_radius(CornerRadius::same(pal.radius_pill()))
                             .min_size(Vec2::new(48.0, 18.0));
-                            let mut resp = ui.add(pill);
-                            if !upd.notes.trim().is_empty() {
-                                resp = resp.on_hover_text(&upd.notes);
-                            }
+                            let tip = if upd.notes.trim().is_empty() {
+                                tr(lang, "update_badge_tip").to_string()
+                            } else {
+                                format!("{}\n\n{}", tr(lang, "update_badge_tip"), upd.notes)
+                            };
+                            let resp = ui.add(pill).on_hover_text(tip);
                             if resp.clicked() {
-                                action = SidebarAction::OpenUpdateUrl(upd.url.clone());
+                                action = SidebarAction::OpenSettings;
                             }
                         }
                     } else {

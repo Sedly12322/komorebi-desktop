@@ -1,6 +1,6 @@
 [package]
 name = "komorebi-desktop"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2021"
 description = "Ultra-fast Rust desktop wallpaper & avatar browser (Wallhaven, MoeWalls, osu!, pfps.gg)"
 license = "MIT"

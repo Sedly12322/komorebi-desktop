@@ -28,7 +28,9 @@ use crate::ui::pfp_modal::{render_pfp_modal, PfpAction, PfpModalState};
 use crate::ui::settings_modal::{render_settings_modal, SettingsAction, SettingsModalState};
 use crate::ui::sidebar::{render_sidebar, SidebarAction};
 use crate::ui::toast::ToastManager;
-use crate::updater::{check_github_release, UpdateInfo};
+use crate::updater::{
+    check_for_updates, perform_update, restart_application, UpdateInfo, UpdateOutcome,
+};
 use crate::video_preview::VideoPreviewPlayer;
 use crate::wallpaper::{
     get_available_monitors, get_available_wallpaper_setters, set_desktop_wallpaper, MonitorInfo,
@@ -78,6 +80,11 @@ enum BgEvent {
         manager: InstalledManager,
     },
     UpdateChecked(Result<UpdateInfo, String>),
+    UpdateProgress {
+        msg: String,
+        fraction: Option<f32>,
+    },
+    UpdateInstalled(Result<UpdateOutcome, String>),
     MonitorsRefreshed(Vec<MonitorInfo>),
     SettersRefreshed(Vec<SetterOption>),
     HoverPreviewResolved {
@@ -133,6 +140,11 @@ pub struct KomorebiApp {
     monitors: Vec<MonitorInfo>,
     setters: Vec<SetterOption>,
     update_info: Option<UpdateInfo>,
+    update_installing: bool,
+    update_progress: Option<(String, Option<f32>)>,
+    update_ready_restart: bool,
+    update_install_error: Option<String>,
+    update_cancel: Option<Arc<AtomicBool>>,
     detail_modal: Option<DetailModalState>,
     pfp_modal: Option<PfpModalState>,
     settings_modal: Option<SettingsModalState>,
@@ -198,6 +210,11 @@ impl KomorebiApp {
             }],
             setters: get_available_wallpaper_setters(),
             update_info: None,
+            update_installing: false,
+            update_progress: None,
+            update_ready_restart: false,
+            update_install_error: None,
+            update_cancel: None,
             detail_modal: None,
             pfp_modal: None,
             settings_modal: None,
@@ -288,8 +305,41 @@ impl KomorebiApp {
         let ctx_c = ctx.clone();
         let client = self.client.clone();
         thread::spawn(move || {
-            let res = check_github_release(&client);
+            let res = check_for_updates(&client);
             let _ = tx.send(BgEvent::UpdateChecked(res));
+            ctx_c.request_repaint();
+        });
+    }
+
+    fn spawn_install_update(&mut self, ctx: &egui::Context, info: UpdateInfo) {
+        if self.update_installing {
+            return;
+        }
+        if let Some(prev) = &self.update_cancel {
+            prev.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.update_cancel = Some(Arc::clone(&cancel));
+        self.update_installing = true;
+        self.update_ready_restart = false;
+        self.update_install_error = None;
+        self.update_progress = Some((tr(self.lang(), "update_downloading").to_string(), Some(0.02)));
+        if let Some(sm) = &mut self.settings_modal {
+            sm.update_installing = true;
+            sm.update_ready_restart = false;
+            sm.update_install_error = None;
+            sm.update_progress = self.update_progress.clone();
+        }
+
+        let tx = self.bg_tx.clone();
+        let ctx_c = ctx.clone();
+        let client = self.client.clone();
+        thread::spawn(move || {
+            let res = perform_update(&client, &info, &cancel, |msg, fraction| {
+                let _ = tx.send(BgEvent::UpdateProgress { msg, fraction });
+                ctx_c.request_repaint();
+            });
+            let _ = tx.send(BgEvent::UpdateInstalled(res));
             ctx_c.request_repaint();
         });
     }
@@ -724,6 +774,7 @@ impl KomorebiApp {
                 BgEvent::SetWallpaperFinished(res) => match res {
                     Ok(msg) => {
                         self.toasts.success(ctx, msg);
+                        self.last_matugen_check = 0.0;
                         if matches!(
                             self.config.theme.as_str(),
                             "matugen" | "auto" | "system" | "pywal"
@@ -762,7 +813,49 @@ impl KomorebiApp {
                         sm.update_status = Some(res.clone());
                     }
                     if let Ok(upd) = res {
+                        self.config.last_update_check = SystemTime::now()
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .map(|d| d.as_secs_f64())
+                            .unwrap_or(self.config.last_update_check);
+                        if let Some(sm) = &mut self.settings_modal {
+                            sm.draft.last_update_check = self.config.last_update_check;
+                        }
+                        let _ = self.config.save();
                         self.update_info = Some(upd);
+                    }
+                }
+                BgEvent::UpdateProgress { msg, fraction } => {
+                    self.update_progress = Some((msg.clone(), fraction));
+                    if let Some(sm) = &mut self.settings_modal {
+                        sm.update_installing = true;
+                        sm.update_progress = Some((msg, fraction));
+                    }
+                }
+                BgEvent::UpdateInstalled(res) => {
+                    self.update_installing = false;
+                    self.update_progress = None;
+                    match res {
+                        Ok(UpdateOutcome::InstalledReadyToRestart(msg)) => {
+                            self.update_ready_restart = true;
+                            self.update_install_error = None;
+                            self.toasts.success(ctx, msg);
+                        }
+                        Ok(UpdateOutcome::ExternalInstallerLaunched(msg)) => {
+                            self.update_ready_restart = false;
+                            self.update_install_error = None;
+                            self.toasts.info(ctx, msg);
+                        }
+                        Err(err) => {
+                            self.update_ready_restart = false;
+                            self.update_install_error = Some(err.clone());
+                            self.toasts.error(ctx, err);
+                        }
+                    }
+                    if let Some(sm) = &mut self.settings_modal {
+                        sm.update_installing = false;
+                        sm.update_progress = None;
+                        sm.update_ready_restart = self.update_ready_restart;
+                        sm.update_install_error = self.update_install_error.clone();
                     }
                 }
                 BgEvent::MonitorsRefreshed(mons) => {
@@ -940,6 +1033,9 @@ impl eframe::App for KomorebiApp {
         if let Some(c) = &self.download_cancel {
             c.store(true, std::sync::atomic::Ordering::Relaxed);
         }
+        if let Some(c) = &self.update_cancel {
+            c.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.hover_preview.stop();
         if let Some(mut m) = self.detail_modal.take() {
             m.stop_video();
@@ -1038,10 +1134,11 @@ impl eframe::App for KomorebiApp {
                     self.monitors.clone(),
                     self.setters.clone(),
                     self.update_info.as_ref(),
+                    self.update_installing,
+                    self.update_progress.clone(),
+                    self.update_ready_restart,
+                    self.update_install_error.clone(),
                 ));
-            }
-            SidebarAction::OpenUpdateUrl(url) => {
-                let _ = open::that(url);
             }
         }
 
@@ -1543,9 +1640,14 @@ impl eframe::App for KomorebiApp {
                     let found = if setter == "auto" {
                         sm.setters.iter().any(|s| s.id != "auto" && s.available)
                     } else {
+                        let canonical = if matches!(setter, "qs" | "serpantinum") {
+                            "quickshell"
+                        } else {
+                            setter
+                        };
                         sm.setters
                             .iter()
-                            .find(|s| s.id == setter)
+                            .find(|s| s.id == canonical)
                             .map(|s| s.available)
                             .unwrap_or(false)
                     };
@@ -1562,6 +1664,26 @@ impl eframe::App for KomorebiApp {
                     sm.checking_updates = true;
                     self.settings_modal = Some(sm);
                     self.spawn_update_check(ctx);
+                }
+                SettingsAction::InstallUpdate => {
+                    let info_opt = self.update_info.clone().or_else(|| {
+                        sm.update_status.as_ref().and_then(|r| r.as_ref().ok().cloned())
+                    });
+                    self.settings_modal = Some(sm);
+                    if let Some(info) = info_opt {
+                        self.spawn_install_update(ctx, info);
+                    }
+                }
+                SettingsAction::RestartApp => {
+                    match restart_application() {
+                        Ok(()) => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(e) => {
+                            self.toasts.error(ctx, e);
+                            self.settings_modal = Some(sm);
+                        }
+                    }
                 }
                 SettingsAction::OpenUrl(url) => {
                     let _ = open::that(url);

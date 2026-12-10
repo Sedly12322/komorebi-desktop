@@ -1,8 +1,8 @@
-name: Build Windows Release
+name: Build & Release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, rust-rewrite ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -10,6 +10,55 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libssl-dev \
+            pkg-config
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build Linux release binary
+        run: cargo build --release --locked
+
+      - name: Package Linux artifacts
+        run: |
+          mkdir -p dist/linux/assets
+          cp target/release/komorebi-desktop dist/komorebi-desktop-linux-x86_64
+          cp target/release/komorebi-desktop dist/linux/komorebi-desktop
+          cp -r assets/. dist/linux/assets/
+          cp LICENSE README.md dist/linux/ 2>/dev/null || true
+          tar -C dist/linux -czf dist/komorebi-desktop-linux-x86_64.tar.gz .
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: komorebi-desktop-linux
+          path: |
+            dist/komorebi-desktop-linux-x86_64
+            dist/komorebi-desktop-linux-x86_64.tar.gz
+
   build-windows:
     runs-on: windows-latest
 
@@ -17,47 +66,64 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
 
-      - name: Build Standalone Executable with PyInstaller
-        run: |
-          pyinstaller --noconsole --onefile --clean --icon=assets/icon.ico --add-data="assets;assets" --add-data="wallhaven/data;wallhaven/data" --collect-all PyQt6 --name="Wallhaven-Desktop" main.py
+      - name: Build Windows release binary
+        run: cargo build --release --locked
 
-      - name: Compile Windows Installer (Inno Setup)
-        run: |
-          iscc windows/installer.iss
-
-      - name: Create Portable ZIP
+      - name: Package Windows artifacts
         shell: pwsh
         run: |
-          Compress-Archive -Path dist/Wallhaven-Desktop.exe, assets, LICENSE, README.md -DestinationPath dist/Wallhaven-Desktop-Portable.zip
+          New-Item -ItemType Directory -Force -Path dist/portable | Out-Null
+          Copy-Item target/release/komorebi-desktop.exe dist/komorebi-desktop-windows-x86_64.exe
+          Copy-Item target/release/komorebi-desktop.exe dist/portable/komorebi-desktop.exe
+          Copy-Item -Recurse -Force assets dist/portable/assets
+          if (Test-Path LICENSE) { Copy-Item LICENSE dist/portable/ }
+          if (Test-Path README.md) { Copy-Item README.md dist/portable/ }
+          Compress-Archive -Path dist/portable/* -DestinationPath dist/Komorebi-Desktop-Windows-Portable.zip
 
-      - name: Upload Artifacts
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Wallhaven-Desktop-Windows
+          name: komorebi-desktop-windows
           path: |
-            dist/Wallhaven-Desktop-Setup.exe
-            dist/Wallhaven-Desktop.exe
-            dist/Wallhaven-Desktop-Portable.zip
+            dist/komorebi-desktop-windows-x86_64.exe
+            dist/Komorebi-Desktop-Windows-Portable.zip
 
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+  release:
+    needs: [ build-linux, build-windows ]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-files
+          sha256sum komorebi-desktop-linux-x86_64 \
+            komorebi-desktop-linux-x86_64.tar.gz \
+            komorebi-desktop-windows-x86_64.exe \
+            Komorebi-Desktop-Windows-Portable.zip > SHA256SUMS.txt
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Release ${{ github.ref_name }}
+          name: Komorebi Desktop ${{ github.ref_name }}
           files: |
-            dist/Wallhaven-Desktop-Setup.exe
-            dist/Wallhaven-Desktop-Portable.zip
+            release-files/komorebi-desktop-linux-x86_64
+            release-files/komorebi-desktop-linux-x86_64.tar.gz
+            release-files/komorebi-desktop-windows-x86_64.exe
+            release-files/Komorebi-Desktop-Windows-Portable.zip
+            release-files/SHA256SUMS.txt
           draft: false
           prerelease: false
           generate_release_notes: true

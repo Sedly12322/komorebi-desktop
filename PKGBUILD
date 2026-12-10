@@ -1,50 +1,60 @@
 # Maintainer: Sedly12322 <d.sedlar41@gmail.com>
 pkgname=komorebi-desktop-git
 _pkgname=komorebi-desktop
-pkgver=2.0.0.r1.g0000000
+pkgver=3.0.1.r1.g0000000
 pkgrel=1
-pkgdesc="Modern wallpaper & avatar browser (Wallhaven, MoeWalls, osu!, pfps.gg) for Linux & Hyprland"
-arch=('any')
+pkgdesc="Fast Rust wallpaper & avatar browser (Wallhaven, MoeWalls, osu!, pfps.gg) for Linux & Hyprland"
+arch=('x86_64')
 url="https://github.com/Sedly12322/komorebi-desktop"
 license=('MIT')
 depends=(
-    'python'
-    'python-pyqt6'
-    'python-requests'
-    'python-pillow'
+    'gtk3'
+    'libxkbcommon'
+    'wayland'
+    'libglvnd'
 )
 makedepends=(
     'git'
-    'python-build'
-    'python-installer'
-    'python-wheel'
-    'python-setuptools'
+    'cargo'
+    'pkgconf'
 )
 optdepends=(
     'libnotify: Desktop notifications'
     'quickshell: Wallpaper engine for Hyprland (supports video wallpapers)'
+    'ffmpeg: Video preview thumbnails'
     'mpvpaper: Wayland video wallpaper player'
+    'awww: Modern Wayland wallpaper daemon'
     'swww: Wayland wallpaper daemon'
     'feh: X11 wallpaper setter'
 )
 provides=("$_pkgname" "wallhaven-desktop" "wallhaven-desktop-git")
 conflicts=("$_pkgname" "wallhaven-desktop")
-source=("git+https://github.com/Sedly12322/komorebi-desktop.git")
+source=("git+https://github.com/Sedly12322/komorebi-desktop.git#branch=rust-rewrite")
 sha256sums=('SKIP')
 
 pkgver() {
     cd "$srcdir/$_pkgname"
-    printf "2.0.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    printf "3.0.1.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd "$srcdir/$_pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
     cd "$srcdir/$_pkgname"
-    python -m build --wheel --no-isolation
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
 }
 
 package() {
     cd "$srcdir/$_pkgname"
-    python -m installer --destdir="$pkgdir" dist/*.whl
+    install -Dm755 "target/release/komorebi-desktop" "$pkgdir/usr/bin/komorebi-desktop"
+    ln -s komorebi-desktop "$pkgdir/usr/bin/komorebi"
+    ln -s komorebi-desktop "$pkgdir/usr/bin/wallhaven-desktop"
 
     # Desktop shortcut
     install -Dm644 komorebi.desktop "$pkgdir/usr/share/applications/komorebi.desktop"
